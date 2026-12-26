@@ -2,7 +2,7 @@
 // Los importes son siempre céntimos enteros. Las fechas son textos 'aaaa-mm-dd' en hora local.
 (function (root) {
   'use strict';
-  const VERSION = 2;
+  const VERSION = 3;
   let n = 0;
   const id = () => Date.now().toString(36) + (n++).toString(36) + Math.random().toString(36).slice(2, 7);
   const p2 = (x) => String(x).padStart(2, '0');
@@ -58,11 +58,12 @@
     const cat = (kind) => ([name, block, icon, color, subs]) => ({ id: id(), kind, name, block, icon, color, shift: name === 'Paga' ? 1 : 0, archived: false,
       subs: subs ? subs.split(',').map((s) => ({ id: id(), name: s, block: null, archived: false })) : [] });
     return { v: VERSION, settings: { theme: 'oscuro', lastBackup: null, defaultAccount: null }, accounts: [],
-      cats: G.map(cat('gasto')).concat(I.map(cat('ingreso'))), contacts: [], movs: [], recs: [] };
+      cats: G.map(cat('gasto')).concat(I.map(cat('ingreso'))), contacts: [], movs: [], recs: [], budgets: [] };
   }
   // Pone al día datos guardados con una versión anterior, sin perder nada
   function migrar(d) {
     if (d.v < 2) { d.recs = d.recs || []; for (const c of d.cats) if (c.shift === undefined) c.shift = c.kind === 'ingreso' && c.name === 'Paga' ? 1 : 0; d.v = 2; }
+    if (d.v < 3) { d.budgets = d.budgets || []; for (const m of d.movs) if (m.alloc === undefined) m.alloc = null; d.v = 3; }
     return d;
   }
 
@@ -121,7 +122,8 @@
     const name = (l, i) => { const x = l.find((y) => y.id === i); return x ? x.name : ''; };
     const q = norm(f.q).split(/\s+/).filter(Boolean);
     return st.movs.filter((m) => {
-      if (f.month && m.month !== (f.month === 'sin' ? null : f.month)) return false;
+      if (f.month && (f.month.length === 4 ? !(m.month || '').startsWith(f.month) : m.month !== (f.month === 'sin' ? null : f.month))) return false;
+      if (f.alloc && (f.alloc === 'sin' ? m.alloc || m.type !== 'gasto' || !vivo(m) : m.alloc !== f.alloc)) return false;
       if (f.from && m.op < f.from) return false;
       if (f.to && m.op > f.to) return false;
       if (f.type && m.type !== f.type) return false;
@@ -143,6 +145,34 @@
   }
   const suma = (l, fn) => l.reduce((s, m) => s + fn(m), 0);
 
+  // ---- Presupuestos ----
+  // Un gasto apunta a un solo destino: m.alloc = 'b:<id del presupuesto>' o null (sin asignar).
+  // Mensual: 'desde' guarda el importe a partir de un mes y 'solo' el de un mes suelto. Puntual: un importe entre dos fechas.
+  function plan(b, ym) {
+    if (b.tipo === 'puntual') return { amount: b.amount, limits: b.limits };
+    if (b.solo[ym]) return b.solo[ym];
+    let r = null; for (const d of b.desde) if (d.from <= ym && (!r || d.from > r.from)) r = d; return r;
+  }
+  // Destino que se propone: el de la subcategoría, el de la categoría o el presupuesto de los corrientes o extras
+  function propuesta(st, m) {
+    if (m.type !== 'gasto') return null;
+    const vale = (k) => k && st.budgets.some((b) => 'b:' + b.id === k && !b.archived), c = st.cats.find((x) => x.id === m.cat), s = c && c.subs.find((x) => x.id === m.sub);
+    if (s && vale(s.alloc)) return s.alloc; if (c && vale(c.alloc)) return c.alloc;
+    const b = st.budgets.find((x) => x.auto === m.block && !x.archived); return b ? 'b:' + b.id : null;
+  }
+  function usoPres(st, b, ym) {
+    const p = plan(b, ym), l = st.movs.filter((m) => m.alloc === 'b:' + b.id && m.type === 'gasto' && vivo(m) && (b.tipo === 'puntual' || m.month === ym)), hechos = l.filter((m) => m.status !== 'previsto');
+    const gastado = suma(hechos, mio), previsto = suma(l, mio) - gastado, amount = p ? p.amount : null, limits = (p ? p.limits : []).map((x) => ({ cat: x.cat, sub: x.sub, amount: x.amount, gastado: suma(hechos.filter((m) => m.cat === x.cat && (!x.sub || m.sub === x.sub)), mio) }));
+    return { amount, limits, gastado, previsto, resta: amount === null ? null : amount - gastado, lista: l };
+  }
+  // Totales por mes de presupuesto. Lo previsto va aparte
+  function agrega(st) {
+    const r = {}; for (const m of st.movs) { if (!m.month || !vivo(m)) continue; const g = gasto(m), i = ingreso(m); if (!g && !i) continue; const t = (r[m.month] = r[m.month] || { g: 0, i: 0, gp: 0, ip: 0, corriente: 0, extra: 0, cats: {} });
+      if (m.status === 'previsto') { t.gp += g; t.ip += i; } else { t.g += g; t.i += i; if (g) { t[m.block === 'extra' ? 'extra' : 'corriente'] += g; const k = m.cat || ''; t.cats[k] = (t.cats[k] || 0) + g; } } } return r;
+  }
+  const VACIO = () => ({ g: 0, i: 0, gp: 0, ip: 0, corriente: 0, extra: 0, cats: {} });
+  function anual(ag, y) { const r = VACIO(); for (const k in ag) if (k.startsWith(y)) { for (const q of ['g', 'i', 'gp', 'ip', 'corriente', 'extra']) r[q] += ag[k][q]; for (const c in ag[k].cats) r.cats[c] = (r.cats[c] || 0) + ag[k].cats[c]; } return r; }
+
   // ---- Copia de seguridad ----
   const copia = (st) => JSON.stringify({ app: 'bunkai', formato: VERSION, fecha: new Date().toISOString(), datos: st });
   function leerCopia(txt) {
@@ -153,7 +183,7 @@
   }
   function validar(d) {
     const mal = (t) => { throw new Error('La copia está incompleta: ' + t + '. No se ha cambiado nada.'); };
-    for (const k of ['accounts', 'cats', 'contacts', 'movs', 'recs']) if (!Array.isArray(d[k])) mal('faltan datos');
+    for (const k of ['accounts', 'cats', 'contacts', 'movs', 'recs', 'budgets']) if (!Array.isArray(d[k])) mal('faltan datos');
     if (!d.settings) mal('faltan los ajustes');
     const F = /^\d{4}-\d{2}-\d{2}$/, C = /^#[0-9a-f]{6}$/i, K = /^[a-z0-9]+$/, okId = (x) => typeof x === 'string' && K.test(x);
     const acc = new Set(d.accounts.map((a) => a.id)), ids = new Set();
@@ -167,10 +197,13 @@
       if (!['gasto', 'ingreso', 'transferencia'].includes(m.type) || !['previsto', 'retenido', 'realizado', 'cancelado'].includes(m.status)) mal('un movimiento no es válido');
       if (m.adv && !Number.isInteger(m.adv.amount)) mal('un adelanto no es válido');
     }
+    const YM = /^\d{4}-\d{2}$/, lim = (p) => p && Number.isInteger(p.amount) && p.amount >= 0 && Array.isArray(p.limits) && p.limits.every((x) => okId(x.cat) && (!x.sub || okId(x.sub)) && Number.isInteger(x.amount));
+    for (const b of d.budgets) if (!okId(b.id) || !C.test(b.color) || !(b.tipo === 'puntual' ? lim(b) && F.test(b.ini) && F.test(b.fin) : Array.isArray(b.desde) && b.desde.every((p) => YM.test(p.from) && lim(p)) && b.solo && Object.keys(b.solo).every((k) => YM.test(k) && lim(b.solo[k])))) mal('un presupuesto no es válido');
+    const bs = new Set(d.budgets.map((b) => 'b:' + b.id)); for (const m of d.movs) if (m.alloc && !bs.has(m.alloc)) mal('un gasto está asignado a un presupuesto que no existe');
     for (const r of d.recs) if (!okId(r.id) || !acc.has(r.acc) || !Number.isInteger(r.amount) || !(r.day >= 1 && r.day <= 31) || !/^\d{4}-\d{2}$/.test(r.start) || !Array.isArray(r.skip)) mal('un recurrente no es válido');
     return d;
   }
 
-  const api = { VERSION, id, hoy, iso, addDays, addMonths, euros, centimos, inicial, vivo, mio, gasto, ingreso, efecto, cuenta, saldos, totales, evolucion, vencido, debe, realizar, bloque, filtrar, suma, norm, copia, leerCopia, validar, migrar, finMes, COLC };
+  const api = { VERSION, id, hoy, iso, addDays, addMonths, euros, centimos, inicial, vivo, mio, gasto, ingreso, efecto, cuenta, saldos, totales, evolucion, vencido, debe, realizar, bloque, filtrar, suma, norm, copia, leerCopia, validar, migrar, finMes, COLC, plan, propuesta, usoPres, agrega, anual, VACIO };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BK = api;
 })(typeof self !== 'undefined' ? self : this);

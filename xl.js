@@ -81,19 +81,22 @@
   const CAB = ['ID', 'Tipo', 'Estado', 'Fecha de operación', 'Fecha efectiva', 'Mes de presupuesto', 'Importe', 'Categoría', 'Subcategoría', 'Destinatario u origen', 'Corriente o extra', 'Cuenta', 'Cuenta de entrada', 'Asignado a', 'Adelanto', 'Me lo debe', 'Parte que me debe', 'Devolución de (ID)', 'Descripción', 'Recurrente (ID)', 'Creado', 'Confirmado', 'Clave de importación'];
   const W = [18, 14, 12, 18, 15, 20, 13, 17, 25, 24, 17, 14, 18, 14, 10, 14, 18, 18, 38, 16, 24, 24, 20];
   const nom = (l, id) => { const y = l.find((k) => k.id === id); return y ? y.name : null; }, sello = (n) => (n ? new Date(n).toISOString() : null);
+  const nomB = (st, k) => { const b = k && st.budgets.find((y) => 'b:' + y.id === k); return b ? b.name : null; };
   function filaMov(st, m) {
     const c = st.cats.find((k) => k.id === m.cat);
-    return [m.id, TIPO[m.type], EST[m.status], { d: m.op }, m.ef ? { d: m.ef } : null, m.month ? { m: m.month } : null, { c: m.amount }, c ? c.name : null, c ? nom(c.subs, m.sub) : null, nom(st.contacts, m.contact), BL[m.block] || null, nom(st.accounts, m.acc), nom(st.accounts, m.accTo), null, m.adv ? 'Sí' : 'No', m.adv ? nom(st.contacts, m.adv.contact) : null, m.adv ? { c: m.adv.amount } : null, m.refundOf || null, m.desc || null, m.rec || null, sello(m.created), sello(m.realizedAt), m.src || null];
+    return [m.id, TIPO[m.type], EST[m.status], { d: m.op }, m.ef ? { d: m.ef } : null, m.month ? { m: m.month } : null, { c: m.amount }, c ? c.name : null, c ? nom(c.subs, m.sub) : null, nom(st.contacts, m.contact), BL[m.block] || null, nom(st.accounts, m.acc), nom(st.accounts, m.accTo), nomB(st, m.alloc), m.adv ? 'Sí' : 'No', m.adv ? nom(st.contacts, m.adv.contact) : null, m.adv ? { c: m.adv.amount } : null, m.refundOf || null, m.desc || null, m.rec || null, sello(m.created), sello(m.realizedAt), m.src || null];
   }
+  const tramos = (b) => (b.tipo === 'puntual' ? [{ q: 'Entre dos fechas', ym: null, p: b }] : [...b.desde.map((p) => ({ q: 'Desde este mes', ym: p.from, p })), ...Object.keys(b.solo).sort().map((k) => ({ q: 'Solo este mes', ym: k, p: b.solo[k] }))]);
   function exportar(st, movs, todo) {
     const si = (b) => (b ? 'Sí' : 'No');
     return libro([
       { n: 'Movimientos', cab: CAB, w: W, filas: movs.map((m) => filaMov(st, m)) },
       { n: 'Cuentas', cab: ['ID', 'Nombre', 'Tipo', 'Saldo indicado', 'Fecha del saldo', 'Color', 'Descripción', 'Archivada', 'Indicado el'], w: [18, 18, 14, 16, 16, 11, 28, 11, 26], filas: st.accounts.map((a) => [a.id, a.name, a.type, a.balance === null ? null : { c: a.balance }, a.balanceDate ? { d: a.balanceDate } : null, a.color, a.desc || null, si(a.archived), sello(a.setAt)]) },
-      { n: 'Categorías', cab: ['ID', 'De (ID)', 'Para', 'Categoría', 'Subcategoría', 'Corriente o extra', 'Mes de presupuesto', 'Color', 'Icono', 'Archivada'], w: [18, 18, 12, 18, 28, 18, 20, 11, 13, 11], filas: st.cats.flatMap((c) => [[c.id, null, TIPO[c.kind], c.name, null, BL[c.block], c.shift ? 'Siguiente' : 'El mismo', c.color, c.icon, si(c.archived)], ...c.subs.map((s) => [s.id, c.id, TIPO[c.kind], c.name, s.name, s.block ? BL[s.block] : null, null, null, null, si(s.archived)])]) },
+      { n: 'Categorías', cab: ['ID', 'De (ID)', 'Para', 'Categoría', 'Subcategoría', 'Corriente o extra', 'Mes de presupuesto', 'Color', 'Icono', 'Archivada', 'Se asigna a'], w: [18, 18, 12, 18, 28, 18, 20, 11, 13, 11, 18], filas: st.cats.flatMap((c) => [[c.id, null, TIPO[c.kind], c.name, null, BL[c.block], c.shift ? 'Siguiente' : 'El mismo', c.color, c.icon, si(c.archived), nomB(st, c.alloc)], ...c.subs.map((s) => [s.id, c.id, TIPO[c.kind], c.name, s.name, s.block ? BL[s.block] : null, null, null, null, si(s.archived), nomB(st, s.alloc)])]) },
       { n: 'Destinatarios', cab: ['ID', 'Nombre'], w: [18, 30], filas: st.contacts.map((c) => [c.id, c.name]) },
       { n: 'Ahorros', cab: ['ID', 'Nombre', 'Tipo', 'Meta', 'Fecha límite', 'Cuenta'], filas: [] },
-      { n: 'Presupuestos', cab: ['ID', 'Nombre', 'Importe', 'Desde', 'Hasta'], filas: [] },
+      { n: 'Presupuestos', cab: ['ID', 'Nombre', 'Tipo', 'Se aplica', 'Mes', 'Importe', 'Desde', 'Hasta', 'Se propone para', 'Color', 'Descripción', 'Archivado'], w: [18, 20, 12, 16, 12, 14, 14, 14, 18, 11, 28, 11], filas: st.budgets.flatMap((b) => tramos(b).map((t) => [b.id, b.name, b.tipo === 'puntual' ? 'Puntual' : 'Mensual', t.q, t.ym ? { m: t.ym } : null, { c: t.p.amount }, b.ini ? { d: b.ini } : null, b.fin ? { d: b.fin } : null, BL[b.auto] || null, b.color, b.desc || null, si(b.archived)])) },
+      { n: 'Límites', cab: ['Presupuesto (ID)', 'Presupuesto', 'Se aplica', 'Mes', 'Categoría', 'Subcategoría', 'Importe'], w: [18, 20, 16, 12, 18, 26, 14], filas: st.budgets.flatMap((b) => tramos(b).flatMap((t) => t.p.limits.map((l) => { const c = st.cats.find((k) => k.id === l.cat); return c ? [b.id, b.name, t.q, t.ym ? { m: t.ym } : null, c.name, l.sub ? nom(c.subs, l.sub) : null, { c: l.amount }] : null; }).filter(Boolean))) },
       { n: 'Recurrentes', cab: ['ID', 'Tipo', 'Descripción', 'Categoría', 'Subcategoría', 'Destinatario u origen', 'Corriente o extra', 'Cuenta', 'Importe', 'Se calcula', 'Día', 'Mes de presupuesto', 'Desde', 'Hasta', 'Meses omitidos'], w: [18, 12, 28, 17, 22, 24, 17, 14, 13, 16, 8, 20, 12, 12, 24], filas: st.recs.map((r) => { const c = st.cats.find((k) => k.id === r.cat); return [r.id, TIPO[r.type], r.desc, c ? c.name : null, c ? nom(c.subs, r.sub) : null, nom(st.contacts, r.contact), BL[r.block], nom(st.accounts, r.acc), { c: r.amount }, r.mode === 'dias' ? 'Por días' : 'Fijo', r.day, r.shift ? 'Siguiente' : 'El mismo', { m: r.start }, r.end ? { m: r.end } : null, r.skip.join(', ') || null]; }) },
       { n: 'Información', cab: ['Dato', 'Valor'], w: [26, 60], filas: [['Archivo de', 'Bunkai'], ['Formato', String(B.VERSION)], ['Contenido', todo ? 'Todos los movimientos' : 'Solo los filtrados'], ['Movimientos', movs.length], ['Exportado', new Date().toISOString()], ['Cómo editarlo', 'Cambia lo que quieras en «Movimientos» sin tocar la columna ID. En las filas nuevas, deja el ID vacío.']] }]);
   }
@@ -107,7 +110,7 @@
     if (file.size > 3e7) throw new Error('El archivo es demasiado grande.');
     if (/\.csv$/i.test(file.name)) { const r = leerCsv(await file.text()); if (!r[0] || r[0][0] !== 'ID') throw new Error('Este CSV no salió de Bunkai: no encuentro la columna ID.'); return { tipo: 'bunkai', filas: r, hojas: {}, todo: false, csv: true }; }
     const l = leerLibro(await file.arrayBuffer());
-    if (l.nombres.includes('Movimientos')) { const f = l.leer('Movimientos'); if (f[0] && f[0].includes('ID') && f[0].includes('Importe')) { const hojas = {}; for (const n of ['Cuentas', 'Categorías', 'Destinatarios', 'Recurrentes', 'Información']) if (l.nombres.includes(n)) hojas[n] = l.leer(n); const i = (hojas['Información'] || []).find((k) => k[0] === 'Contenido'); return { tipo: 'bunkai', filas: f, hojas, todo: !!i && /^Todos/.test(i[1]) }; } }
+    if (l.nombres.includes('Movimientos')) { const f = l.leer('Movimientos'); if (f[0] && f[0].includes('ID') && f[0].includes('Importe')) { const hojas = {}; for (const n of ['Cuentas', 'Categorías', 'Destinatarios', 'Recurrentes', 'Presupuestos', 'Límites', 'Información']) if (l.nombres.includes(n)) hojas[n] = l.leer(n); const i = (hojas['Información'] || []).find((k) => k[0] === 'Contenido'); const fo = (hojas['Información'] || []).find((k) => k[0] === 'Formato'); return { tipo: 'bunkai', filas: f, hojas, viejo: !!fo && Number(fo[1]) < 3, todo: !!i && /^Todos/.test(i[1]) }; } }
     if (l.nombres.includes('Gastos') && l.nombres.includes('Ingresos')) return { tipo: 'inicial', items: leerInicial(l.leer('Gastos'), 'gasto').concat(leerInicial(l.leer('Ingresos'), 'ingreso')).map((m, i) => Object.assign(m, { i })) };
     throw new Error('No reconozco este Excel. Vale uno exportado por Bunkai o tu Excel de gastos con las hojas «Gastos» e «Ingresos».');
   }
@@ -128,6 +131,17 @@
       st.cats = mezcla(st.cats, rep(cs));
     }
     const co = rep(usar('Destinatarios', (g) => { const i = tx(g('ID')), n = tx(g('Nombre')); return n && (!i || okId(i)) ? { id: i || B.id(), name: n } : null; })); st.contacts = mezcla(st.contacts, co);
+    if (H['Presupuestos'] && H['Presupuestos'][0] && H['Presupuestos'][0].includes('Se aplica')) {
+      const bs = new Map(); usar('Presupuestos', (g, r) => {
+        const i = tx(g('ID')), n = tx(g('Nombre')), am = aCent(g('Importe')), pu = /^puntual$/i.test(tx(g('Tipo'))), ym = aMes(g('Mes')), a1 = aFecha(g('Desde')), a2 = aFecha(g('Hasta')); if (!n) return mal('Presupuestos', r, 'falta el nombre'); if (i && !okId(i)) return mal('Presupuestos', r, 'el ID no es válido'); if (am === null || am === undefined || am < 0) return mal('Presupuestos', r, 'el importe no se entiende'); if (pu ? !a1 || !a2 : !ym) return mal('Presupuestos', r, pu ? 'faltan las fechas' : 'falta el mes');
+        const k = i || 'n:' + B.norm(n); let b = bs.get(k); if (!b) { b = { id: i || B.id(), name: n, tipo: pu ? 'puntual' : 'mensual', archived: si(g('Archivado')), color: hex(tx(g('Color')), '#7FA7D9'), desc: tx(g('Descripción')), auto: bl(g('Se propone para'), null), desde: [], solo: {}, amount: 0, limits: [], ini: null, fin: null }; bs.set(k, b); }
+        if (pu) Object.assign(b, { amount: am, ini: a1, fin: a2 }); else if (/^solo/i.test(tx(g('Se aplica')))) b.solo[ym] = { amount: am, limits: [] }; else b.desde.push({ from: ym, amount: am, limits: [] }); return null; });
+      const nb = [...bs.values()]; usar('Límites', (g, r) => {
+        const i = tx(g('Presupuesto (ID)')), b = nb.find((y) => y.id === i) || nb.find((y) => B.norm(y.name) === B.norm(tx(g('Presupuesto')))), c = busca(st, 'cat', tx(g('Categoría')), 'gasto'), sn = tx(g('Subcategoría')), s = c && sn ? c.subs.find((y) => B.norm(y.name) === B.norm(sn)) : null, am = aCent(g('Importe')), ym = aMes(g('Mes')); if (!b || !c || (sn && !s) || am === null || am === undefined || am < 0) return mal('Límites', r, 'falta un dato o no se entiende');
+        const p = b.tipo === 'puntual' ? b : /^solo/i.test(tx(g('Se aplica'))) ? b.solo[ym] : b.desde.find((y) => y.from === ym); if (!p) return mal('Límites', r, 'no encuentro ese mes en Presupuestos'); p.limits.push({ cat: c.id, sub: s ? s.id : null, amount: am }); return null; });
+      st.budgets = modo === 'sustituir' ? nb : mezcla(st.budgets, nb);
+    } else if (modo === 'sustituir') st.budgets = [];
+    if (H['Categorías']) usar('Categorías', (g) => { const c = st.cats.find((y) => y.id === tx(g('ID'))), s = c || st.cats.flatMap((y) => y.subs).find((y) => y.id === tx(g('ID'))); if (s && modo !== 'añadir' && !a.viejo) { const b = buscaB(st, tx(g('Se asigna a'))); s.alloc = b ? 'b:' + b.id : null; } return null; });
     if (H['Recurrentes']) st.recs = mezcla(st.recs, rep(usar('Recurrentes', (g, r) => {
       const type = /^ingreso$/i.test(tx(g('Tipo'))) ? 'ingreso' : 'gasto', c = busca(st, 'cat', tx(g('Categoría')), type), ac = busca(st, 'acc', tx(g('Cuenta'))), am = aCent(g('Importe')), d = Number(g('Día')), s = aMes(g('Desde')), e = aMes(g('Hasta')), i = tx(g('ID'));
       if (!ac || !am || am < 0 || !(d >= 1 && d <= 31) || !s || e === undefined || (i && !okId(i))) return mal('Recurrentes', r, 'falta un dato o no se entiende'); const sn = tx(g('Subcategoría')), su = c && sn && c.subs.find((k) => B.norm(k.name) === B.norm(sn)), cn = tx(g('Destinatario u origen'));
@@ -137,8 +151,9 @@
     return err;
   }
   function busca(st, q, n, kind) { if (!n) return null; const k = B.norm(n); return q === 'cat' ? st.cats.find((c) => c.kind === kind && B.norm(c.name) === k) : st.accounts.find((a) => B.norm(a.name) === k); }
+  const buscaB = (st, n) => (n ? st.budgets.find((b) => B.norm(b.name) === B.norm(n)) : null);
   function contacto(st, n) { const c = st.contacts.find((k) => B.norm(k.name) === B.norm(n)); if (c) return c.id; const y = { id: B.id(), name: n }; st.contacts.push(y); return y.id; }
-  const igual = (a, b) => ['type', 'status', 'op', 'ef', 'month', 'amount', 'cat', 'sub', 'contact', 'block', 'acc', 'accTo', 'refundOf', 'desc', 'rec'].every((k) => (a[k] || null) === (b[k] || null)) && JSON.stringify(a.adv || null) === JSON.stringify(b.adv || null);
+  const igual = (a, b) => ['type', 'status', 'op', 'ef', 'month', 'amount', 'cat', 'sub', 'contact', 'block', 'acc', 'accTo', 'refundOf', 'desc', 'rec', 'alloc'].every((k) => (a[k] || null) === (b[k] || null)) && JSON.stringify(a.adv || null) === JSON.stringify(b.adv || null);
   // Prepara el resultado sin tocar los datos actuales
   function revisar(actual, a, modo) {
     const st = structuredClone(actual), err = hojasApoyo(st, a, modo), g0 = tabla(a.filas, 0), h = B.hoy(), vistos = new Set(), buenas = [], av = [], viejos = new Map(actual.movs.map((m) => [m.id, m])), ESTR = Object.fromEntries(Object.entries(EST).map(([k, v]) => [B.norm(v), k]));
@@ -157,8 +172,10 @@
       if (type !== 'transferencia' && cn) { c = busca(st, 'cat', cn, type); if (!c) return no('no existe la categoría «' + cn + '»'); if (sn) { s = c.subs.find((k) => B.norm(k.name) === B.norm(sn)); if (!s) return no('no existe la subcategoría «' + sn + '» en ' + c.name); } }
       let adv = null; if (/^s[ií]$/i.test(tx(g('Adelanto')))) { const q = tx(g('Me lo debe')), p = aCent(g('Parte que me debe')); if (type !== 'gasto') return no('solo un gasto puede ser un adelanto'); if (!q || !p || p < 0) return no('falta quién debe el adelanto o cuánto'); if (p > am) return no('la parte que te deben es mayor que el gasto'); adv = { contact: contacto(st, q), amount: p }; }
       if (mes === null && !id) mes = B.addMonths(op.slice(0, 7), c && c.shift ? 1 : 0);
+      const an = tx(g('Asignado a')), ab = buscaB(st, an); if (an && type === 'gasto' && !ab) return no('no existe el presupuesto «' + an + '»');
       const t = type === 'transferencia', bt = B.norm(tx(g('Corriente o extra'))), q = tx(g('Destinatario u origen')), ms = (v) => { const y = Date.parse(tx(v)); return isNaN(y) ? null : y; };
-      const m = { id: id || B.id(), created: (old && old.created) || ms(g('Creado')) || Date.now(), type, amount: am, op, ef, month: mes, cat: c ? c.id : null, sub: s ? s.id : null, contact: !t && q ? contacto(st, q) : null, block: t || ref ? null : BL[bt] ? bt : c ? B.bloque(st, c.id, s && s.id) : 'corriente', acc: ac.id, accTo: a2 ? a2.id : null, adv, desc: tx(g('Descripción')), status, refundOf: ref, rec: tx(g('Recurrente (ID)')) || null, src: tx(g('Clave de importación')) || null };
+      const m = { id: id || B.id(), created: (old && old.created) || ms(g('Creado')) || Date.now(), type, amount: am, op, ef, month: mes, cat: c ? c.id : null, sub: s ? s.id : null, contact: !t && q ? contacto(st, q) : null, block: t || ref ? null : BL[bt] ? bt : c ? B.bloque(st, c.id, s && s.id) : 'corriente', acc: ac.id, accTo: a2 ? a2.id : null, adv, desc: tx(g('Descripción')), status, refundOf: ref, rec: tx(g('Recurrente (ID)')) || null, src: tx(g('Clave de importación')) || null, alloc: null };
+      if (type === 'gasto') m.alloc = ab ? 'b:' + ab.id : a.viejo && old ? old.alloc : !id ? B.propuesta(st, m) : null;
       m.realizedAt = status !== 'realizado' ? null : old && old.status === 'realizado' ? old.realizedAt : g('Confirmado') ? ms(g('Confirmado')) : id && !old ? 0 : Date.now();
       buenas.push({ m, old, fila: r });
     });
@@ -173,6 +190,7 @@
     for (const y of actual.contacts) if (!P.has(y.id) && st.movs.some((m) => m.contact === y.id || (m.adv && m.adv.contact === y.id))) st.contacts.push(y);
     for (const y of actual.accounts) if (!A.has(y.id) && st.movs.some((m) => m.acc === y.id || m.accTo === y.id)) st.accounts.push(y);
     for (const m of st.movs) if (m.cat && !C.has(m.cat)) { const y = actual.cats.find((k) => k.id === m.cat); if (y) { st.cats.push(y); C.set(y.id, y); } }
+    for (const m of st.movs) if (m.alloc && !st.budgets.some((b) => 'b:' + b.id === m.alloc)) m.alloc = null;
     B.validar(st); return { st, nuevos, cambian, iguales, faltan, err, av };
   }
 
@@ -231,6 +249,7 @@
     // Lo realizado ya estaba dentro del saldo que se indique ese mismo día
     for (const m of st.movs) if (m.src && m.status === 'realizado' && m.realizedAt === null) m.realizedAt = 0;
     if (!st.accounts.some((y) => y.id === st.settings.defaultAccount) && st.accounts.length) st.settings.defaultAccount = moda(st.movs.map((m) => m.acc)) || st.accounts[0].id;
+    for (const m of st.movs) if (m.alloc === undefined) m.alloc = B.propuesta(st, m);
     B.validar(st); const tot = {}; for (const m of items) { const q = (tot[m.month] = tot[m.month] || { eg: 0, ei: 0, g: 0, i: 0 }); q[m.type === 'gasto' ? 'eg' : 'ei'] += m.raw; }
     for (const m of st.movs) if (m.src && m.month && tot[m.month]) { tot[m.month].g += B.gasto(m); tot[m.month].i += B.ingreso(m); }
     for (const k in tot) { tot[k].eg = aCent(tot[k].eg); tot[k].ei = aCent(tot[k].ei); }
