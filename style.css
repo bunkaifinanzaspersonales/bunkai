@@ -94,3 +94,4 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none}
 .bp{display:flex;flex-direction:column;gap:7px;width:100%}button.card{width:100%}
 .navm{display:flex;align-items:center;justify-content:space-between}.navm b{font-weight:600}
 summary.link{display:flex;min-height:44px;cursor:pointer}[data-linea]{cursor:crosshair}
+.prog.dos{display:flex}.prog.dos i{flex:none;border-radius:0}.chip.no{color:var(--mut);text-decoration:line-through;border-style:dashed}button.bp{text-align:left}

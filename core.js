@@ -2,7 +2,7 @@
 // Los importes son siempre céntimos enteros. Las fechas son textos 'aaaa-mm-dd' en hora local.
 (function (root) {
   'use strict';
-  const VERSION = 3;
+  const VERSION = 4;
   let n = 0;
   const id = () => Date.now().toString(36) + (n++).toString(36) + Math.random().toString(36).slice(2, 7);
   const p2 = (x) => String(x).padStart(2, '0');
@@ -58,12 +58,22 @@
     const cat = (kind) => ([name, block, icon, color, subs]) => ({ id: id(), kind, name, block, icon, color, shift: name === 'Paga' ? 1 : 0, archived: false,
       subs: subs ? subs.split(',').map((s) => ({ id: id(), name: s, block: null, archived: false })) : [] });
     return { v: VERSION, settings: { theme: 'oscuro', lastBackup: null, defaultAccount: null }, accounts: [],
-      cats: G.map(cat('gasto')).concat(I.map(cat('ingreso'))), contacts: [], movs: [], recs: [], budgets: [] };
+      cats: G.map(cat('gasto')).concat(I.map(cat('ingreso'))), contacts: [], movs: [], recs: [], budgets: [], savings: [] };
   }
   // Pone al día datos guardados con una versión anterior, sin perder nada
   function migrar(d) {
     if (d.v < 2) { d.recs = d.recs || []; for (const c of d.cats) if (c.shift === undefined) c.shift = c.kind === 'ingreso' && c.name === 'Paga' ? 1 : 0; d.v = 2; }
     if (d.v < 3) { d.budgets = d.budgets || []; for (const m of d.movs) if (m.alloc === undefined) m.alloc = null; d.v = 3; }
+    if (d.v < 4) {
+      d.savings = d.savings || [];
+      for (const m of d.movs) if (m.rec) m.recK = m.recK || m.month;
+      for (const r of d.recs) {
+        const l = d.movs.filter((m) => m.rec === r.id), u = l[l.length - 1]; r.every = 1; r.paused = false; r.accTo = null; r.ret = false; r.alloc = u ? u.alloc : null;
+        // Lo que ya se borró a mano no debe volver a aparecer
+        const ya = new Set(l.map((m) => m.recK)); for (const k of periodos(r, r.end || r.start)) if (!ya.has(k.k) && !r.skip.includes(k.k)) r.skip.push(k.k); r.skip.sort();
+      }
+      d.v = 4;
+    }
     return d;
   }
 
@@ -85,18 +95,18 @@
   // El previsto llega hasta el último día del mes en curso
   function saldos(st, a, t) {
     t = t || hoy();
-    const fin = finMes(t); let real = a.balance, retenido = 0, pend = 0;
+    const fin = finMes(t); let real = a.balance, retenido = 0, pend = 0; const reservado = suma(st.savings.filter((s) => s.acc === a.id), (s) => Math.max(0, ahorro(st, s).disponible));
     for (const m of st.movs) {
       const e = efecto(m, a.id); if (!e) continue;
       if (m.status === 'realizado') { if (a.balance !== null && cuenta(m, a, t)) real += e; }
       else if (vivo(m)) { if (m.status === 'retenido' || (m.ef || m.op) <= fin) pend += e; if (m.status === 'retenido' && e < 0) retenido -= e; }
     }
-    if (a.balance === null) return { real: null, retenido, disponible: null, previsto: null };
-    return { real, retenido, disponible: real - retenido, previsto: real + pend };
+    if (a.balance === null) return { real: null, retenido, reservado, disponible: null, previsto: null };
+    return { real, retenido, reservado, disponible: real - retenido - reservado, previsto: real + pend };
   }
   function totales(st, t) {
-    const r = { real: 0, retenido: 0, disponible: 0, previsto: 0, faltan: 0 };
-    for (const a of st.accounts) { if (a.archived) continue; const s = saldos(st, a, t); r.retenido += s.retenido;
+    const r = { real: 0, retenido: 0, reservado: 0, disponible: 0, previsto: 0, faltan: 0 };
+    for (const a of st.accounts) { if (a.archived) continue; const s = saldos(st, a, t); r.retenido += s.retenido; r.reservado += s.reservado;
       if (s.real === null) { r.faltan++; continue; } r.real += s.real; r.disponible += s.disponible; r.previsto += s.previsto; }
     return r;
   }
@@ -156,7 +166,7 @@
   // Destino que se propone: el de la subcategoría, el de la categoría o el presupuesto de los corrientes o extras
   function propuesta(st, m) {
     if (m.type !== 'gasto') return null;
-    const vale = (k) => k && st.budgets.some((b) => 'b:' + b.id === k && !b.archived), c = st.cats.find((x) => x.id === m.cat), s = c && c.subs.find((x) => x.id === m.sub);
+    const vale = (k) => k && (st.budgets.some((b) => 'b:' + b.id === k && !b.archived) || st.savings.some((b) => 'a:' + b.id === k && !b.archived)), c = st.cats.find((x) => x.id === m.cat), s = c && c.subs.find((x) => x.id === m.sub);
     if (s && vale(s.alloc)) return s.alloc; if (c && vale(c.alloc)) return c.alloc;
     const b = st.budgets.find((x) => x.auto === m.block && !x.archived); return b ? 'b:' + b.id : null;
   }
@@ -165,6 +175,56 @@
     const gastado = suma(hechos, mio), previsto = suma(l, mio) - gastado, amount = p ? p.amount : null, limits = (p ? p.limits : []).map((x) => ({ cat: x.cat, sub: x.sub, amount: x.amount, gastado: suma(hechos.filter((m) => m.cat === x.cat && (!x.sub || m.sub === x.sub)), mio) }));
     return { amount, limits, gastado, previsto, resta: amount === null ? null : amount - gastado, lista: l };
   }
+  // ---- Ahorros ----
+  // Aportar y retirar son transferencias con alloc 'a:<id>'; m.ret indica que es una retirada. Si las dos cuentas son la misma,
+  // el dinero no se mueve de banco: solo queda reservado. Un gasto con ese alloc es dinero dispuesto.
+  function ahorro(st, s) {
+    const l = st.movs.filter((m) => m.alloc === 'a:' + s.id), t = l.filter((m) => m.type === 'transferencia' && m.status === 'realizado');
+    const ahorrado = suma(t, (m) => (m.ret ? -m.amount : m.amount)), dispuesto = suma(l.filter((m) => m.type === 'gasto' && vivo(m) && m.status !== 'previsto'), mio);
+    return { ahorrado, dispuesto, disponible: ahorrado - dispuesto, falta: s.meta ? Math.max(0, s.meta - ahorrado) : null, lista: l };
+  }
+  const difDias = (a, b) => serieDia(b) - serieDia(a), serieDia = (s) => { const [y, m, d] = s.split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / 864e5); };
+  // Cuánto hay que apartar al mes, si se va por delante y cuándo se llegaría
+  function ritmo(st, s, t) {
+    t = t || hoy(); const a = ahorro(st, s), r = { mensual: null, meses: 0, dif: null, llega: null, como: '' }; if (!s.meta || !a.falta) return r;
+    if (s.fin && s.fin > t) {
+      const [y1, m1] = t.split('-').map(Number), [y2, m2] = s.fin.split('-').map(Number); r.meses = Math.max(1, (y2 - y1) * 12 + m2 - m1); r.mensual = Math.ceil(a.falta / r.meses);
+      const tot = difDias(s.ini, s.fin); if (tot > 0 && s.ini < t) r.dif = a.ahorrado - (s.base || 0) - Math.round((s.meta - (s.base || 0)) * difDias(s.ini, t) / tot);
+    }
+    const rec = st.recs.find((x) => x.alloc === 'a:' + s.id && x.type === 'transferencia' && !x.ret && !x.paused && x.amount);
+    if (rec) { const n = Math.ceil(a.falta / rec.amount) * rec.every; r.llega = addMonths(t.slice(0, 7), n); r.como = 'rec'; }
+    else { const ap = a.lista.filter((m) => m.type === 'transferencia' && m.status === 'realizado').sort((x, y) => (x.op < y.op ? -1 : 1)); if (ap.length) { const d0 = ap[0].op, d = difDias(d0, t), v = suma(ap.filter((m) => m.op > d0), (m) => (m.ret ? -m.amount : m.amount)); if (d >= 30 && v > 0) { const q = Math.ceil(a.falta / (v / d)); if (q < 36500) { r.llega = addDays(t, q).slice(0, 7); r.como = 'ritmo'; } } } }
+    return r;
+  }
+
+  // ---- Recurrentes ----
+  // Cada vez que toca es un periodo, con el nombre de su mes de presupuesto. shift: 1 si se paga o cobra el mes anterior, -1 si el siguiente.
+  const enMes = (ym, d) => { const [y, m] = ym.split('-').map(Number); return ym + '-' + p2(Math.min(d, new Date(y, m, 0).getDate())); };
+  const nDias = (ym) => { const [y, m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); };
+  function periodos(r, hasta) {
+    const o = []; let i = 0; for (let k = r.start; k <= hasta && i++ < 1200; k = addMonths(k, r.every || 1)) { if (r.end && k > r.end) break; o.push({ k, op: enMes(addMonths(k, -(r.shift || 0)), r.day), amount: r.mode === 'dias' ? Math.round((r.amount * nDias(k)) / 30) : r.amount }); } return o;
+  }
+  const horizonte = (r, t) => { const y = t.slice(0, 7); return r.end ? (r.end < addMonths(y, 36) ? r.end : addMonths(y, 36)) : addMonths(y, 13); };
+  const datosRec = (r) => ({ type: r.type, cat: r.cat, sub: r.sub, contact: r.contact, block: r.block, acc: r.acc, accTo: r.accTo, alloc: r.alloc, ret: !!r.ret, desc: r.desc });
+  // Apunta como previstos los que falten. Devuelve cuántos ha añadido
+  function generar(st, t) {
+    t = t || hoy(); let n = 0, t0 = Date.now();
+    for (const r of st.recs) {
+      if (r.paused) continue; const ya = new Set(st.movs.filter((m) => m.rec === r.id).map((m) => m.recK));
+      for (const p of periodos(r, horizonte(r, t))) if (!ya.has(p.k) && !r.skip.includes(p.k)) { st.movs.push(Object.assign({ id: id(), created: t0++, realizedAt: null, amount: p.amount, op: p.op, ef: p.op, month: p.k, adv: null, status: 'previsto', refundOf: null, rec: r.id, recK: p.k, src: null }, datosRec(r))); n++; }
+    } return n;
+  }
+  // Lleva los cambios de un recurrente a lo que ya estaba apuntado. Lo cambiado a mano (recEd) se respeta
+  function aplicaRec(st, r, o) {
+    const t = o.t || hoy(), g = new Map(r.paused ? [] : periodos(r, addMonths(horizonte(r, t), 60)).filter((p) => !r.skip.includes(p.k)).map((p) => [p.k, p]));
+    st.movs = st.movs.filter((m) => m.rec !== r.id || m.status !== 'previsto' || (o.desde && m.recK < o.desde) || m.recEd || g.has(m.recK) || (r.paused && m.op <= t));
+    for (const m of st.movs) {
+      if (m.rec !== r.id || (o.desde && m.recK < o.desde)) continue; const p = g.get(m.recK) || periodos(r, m.recK).find((x) => x.k === m.recK);
+      if (m.status === 'previsto') { if (!m.recEd && g.has(m.recK)) Object.assign(m, datosRec(r), { amount: p.amount, op: p.op, ef: p.op, month: p.k }); }
+      else if (o.hechos && vivo(m)) { Object.assign(m, datosRec(r)); if (p && !(m.adv && m.adv.amount > p.amount)) m.amount = p.amount; }
+    } generar(st, t);
+  }
+
   // Totales por mes de presupuesto. Lo previsto va aparte
   function agrega(st) {
     const r = {}; for (const m of st.movs) { if (!m.month || !vivo(m)) continue; const g = gasto(m), i = ingreso(m); if (!g && !i) continue; const t = (r[m.month] = r[m.month] || { g: 0, i: 0, gp: 0, ip: 0, corriente: 0, extra: 0, cats: {} });
@@ -183,7 +243,7 @@
   }
   function validar(d) {
     const mal = (t) => { throw new Error('La copia está incompleta: ' + t + '. No se ha cambiado nada.'); };
-    for (const k of ['accounts', 'cats', 'contacts', 'movs', 'recs', 'budgets']) if (!Array.isArray(d[k])) mal('faltan datos');
+    for (const k of ['accounts', 'cats', 'contacts', 'movs', 'recs', 'budgets', 'savings']) if (!Array.isArray(d[k])) mal('faltan datos');
     if (!d.settings) mal('faltan los ajustes');
     const F = /^\d{4}-\d{2}-\d{2}$/, C = /^#[0-9a-f]{6}$/i, K = /^[a-z0-9]+$/, okId = (x) => typeof x === 'string' && K.test(x);
     const acc = new Set(d.accounts.map((a) => a.id)), ids = new Set();
@@ -199,11 +259,12 @@
     }
     const YM = /^\d{4}-\d{2}$/, lim = (p) => p && Number.isInteger(p.amount) && p.amount >= 0 && Array.isArray(p.limits) && p.limits.every((x) => okId(x.cat) && (!x.sub || okId(x.sub)) && Number.isInteger(x.amount));
     for (const b of d.budgets) if (!okId(b.id) || !C.test(b.color) || !(b.tipo === 'puntual' ? lim(b) && F.test(b.ini) && F.test(b.fin) : Array.isArray(b.desde) && b.desde.every((p) => YM.test(p.from) && lim(p)) && b.solo && Object.keys(b.solo).every((k) => YM.test(k) && lim(b.solo[k])))) mal('un presupuesto no es válido');
-    const bs = new Set(d.budgets.map((b) => 'b:' + b.id)); for (const m of d.movs) if (m.alloc && !bs.has(m.alloc)) mal('un gasto está asignado a un presupuesto que no existe');
-    for (const r of d.recs) if (!okId(r.id) || !acc.has(r.acc) || !Number.isInteger(r.amount) || !(r.day >= 1 && r.day <= 31) || !/^\d{4}-\d{2}$/.test(r.start) || !Array.isArray(r.skip)) mal('un recurrente no es válido');
+    for (const s of d.savings) if (!okId(s.id) || !C.test(s.color) || !acc.has(s.acc) || !(s.meta === null || (Number.isInteger(s.meta) && s.meta > 0)) || !(s.fin === null || F.test(s.fin)) || !F.test(s.ini)) mal('un ahorro no es válido');
+    const bs = new Set(d.budgets.map((b) => 'b:' + b.id).concat(d.savings.map((s) => 'a:' + s.id))); for (const m of d.movs) if (m.type === 'transferencia' && m.acc === m.accTo && !/^a:/.test(m.alloc || '')) mal('una transferencia tiene la misma cuenta dos veces'); for (const m of d.movs) if (m.alloc && !bs.has(m.alloc)) mal('un gasto está asignado a algo que no existe');
+    for (const r of d.recs) if (!okId(r.id) || !acc.has(r.acc) || !Number.isInteger(r.amount) || !(r.day >= 1 && r.day <= 31) || !/^\d{4}-\d{2}$/.test(r.start) || !(r.every >= 1) || (r.type === 'transferencia' && !acc.has(r.accTo)) || (r.alloc && !bs.has(r.alloc)) || !Array.isArray(r.skip)) mal('un recurrente no es válido');
     return d;
   }
 
-  const api = { VERSION, id, hoy, iso, addDays, addMonths, euros, centimos, inicial, vivo, mio, gasto, ingreso, efecto, cuenta, saldos, totales, evolucion, vencido, debe, realizar, bloque, filtrar, suma, norm, copia, leerCopia, validar, migrar, finMes, COLC, plan, propuesta, usoPres, agrega, anual, VACIO };
+  const api = { VERSION, id, hoy, iso, addDays, addMonths, euros, centimos, inicial, vivo, mio, gasto, ingreso, efecto, cuenta, saldos, totales, evolucion, vencido, debe, realizar, bloque, filtrar, suma, norm, copia, leerCopia, validar, migrar, finMes, COLC, plan, propuesta, usoPres, agrega, anual, VACIO, ahorro, ritmo, periodos, generar, aplicaRec, enMes };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BK = api;
 })(typeof self !== 'undefined' ? self : this);
