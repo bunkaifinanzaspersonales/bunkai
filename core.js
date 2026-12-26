@@ -104,6 +104,11 @@
     if (a.balance === null) return { real: null, retenido, reservado, disponible: null, previsto: null };
     return { real, retenido, reservado, disponible: real - retenido - reservado, previsto: real + pend };
   }
+  // Saldo al acabar un día futuro: el real de hoy más todo lo pendiente hasta entonces (también lo atrasado)
+  function prevision(st, a, d, t) {
+    t = t || hoy(); const r = saldos(st, a, t).real; if (r === null) return null;
+    return r + suma(st.movs.filter((m) => (m.status === 'previsto' || m.status === 'retenido') && (m.ef || m.op) <= d), (m) => efecto(m, a.id));
+  }
   function totales(st, t) {
     const r = { real: 0, retenido: 0, reservado: 0, disponible: 0, previsto: 0, faltan: 0 };
     for (const a of st.accounts) { if (a.archived) continue; const s = saldos(st, a, t); r.retenido += s.retenido; r.reservado += s.reservado;
@@ -265,6 +270,6 @@
     return d;
   }
 
-  const api = { VERSION, id, hoy, iso, addDays, addMonths, euros, centimos, inicial, vivo, mio, gasto, ingreso, efecto, cuenta, saldos, totales, evolucion, vencido, debe, realizar, bloque, filtrar, suma, norm, copia, leerCopia, validar, migrar, finMes, COLC, plan, propuesta, usoPres, agrega, anual, VACIO, ahorro, ritmo, periodos, generar, aplicaRec, enMes };
+  const api = { VERSION, id, hoy, iso, addDays, addMonths, euros, centimos, inicial, vivo, mio, gasto, ingreso, efecto, cuenta, saldos, totales, evolucion, vencido, debe, realizar, bloque, filtrar, suma, norm, copia, leerCopia, validar, migrar, finMes, COLC, plan, propuesta, usoPres, agrega, anual, VACIO, ahorro, ritmo, periodos, generar, aplicaRec, enMes, prevision };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BK = api;
 })(typeof self !== 'undefined' ? self : this);

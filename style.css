@@ -73,7 +73,7 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none}
 .sh{position:fixed;left:0;right:0;bottom:0;max-width:520px;margin:auto;background:var(--card);border-radius:22px 22px 0 0;padding:18px 18px calc(20px + env(safe-area-inset-bottom));max-height:88vh;max-height:88dvh;overflow:auto;z-index:11;display:flex;flex-direction:column;gap:12px;overscroll-behavior:contain}
 .sh>*{flex:none}
 .sh .top{display:flex;align-items:center;justify-content:space-between;gap:12px}.sh .top .ic{margin:-8px -12px -8px 0}
-.kv{display:flex;justify-content:space-between;gap:16px}.kv span:first-child{color:var(--mut)}.kv span:last-child{text-align:right;overflow-wrap:anywhere}
+.kv{display:flex;justify-content:space-between;gap:16px}.kv>span:first-child{color:var(--mut)}.kv>span:last-child{text-align:right;overflow-wrap:anywhere}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:20;display:flex;justify-content:center;pointer-events:none}
 #toast div{pointer-events:auto;background:var(--ink);color:var(--bg);border-radius:14px;padding:4px 6px 4px 16px;display:flex;align-items:center;gap:10px;min-height:48px;max-width:488px}
 #toast button{font-weight:600;min-height:44px;padding:0 12px;color:inherit;text-decoration:underline;text-underline-offset:3px}
@@ -95,3 +95,6 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none}
 .navm{display:flex;align-items:center;justify-content:space-between}.navm b{font-weight:600}
 summary.link{display:flex;min-height:44px;cursor:pointer}[data-linea]{cursor:crosshair}
 .prog.dos{display:flex}.prog.dos i{flex:none;border-radius:0}.chip.no{color:var(--mut);text-decoration:line-through;border-style:dashed}button.bp{text-align:left}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px 0;text-align:center}.cal button{height:46px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.cal .pas{color:var(--mut)}.cal .hoy{outline:1px solid var(--acc);outline-offset:-1px}.cal .on{background:var(--sel);color:var(--selt)}.cal .m{display:flex;gap:3px;height:6px}
+.cal i,.ley i{width:7px;height:7px;display:inline-block}i.g{background:var(--gas)}i.i{background:var(--inc);border-radius:50%}i.t{background:var(--tra);transform:rotate(45deg) scale(.85)}.ley{display:flex;align-items:center;gap:6px}

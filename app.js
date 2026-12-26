@@ -88,7 +88,7 @@
       const p = s.p || 'lista';
       const top = cab('Movimientos') + `<div class="seg">${[['lista', 'Lista'], ['rec', 'Recurrentes'], ['cal', 'Calendario']].map(([k, t]) => `<button class="${k === p ? 'on' : ''}" aria-pressed="${k === p}" data-a="subtab" data-v="${k}">${t}</button>`).join('')}</div>`;
       if (p === 'rec') return top + recs();
-      if (p === 'cal') return top + pronto('cal', 'Calendario', 'Pagos y cobros previstos, con el saldo que tendrás. Llega en la fase 6.');
+      if (p === 'cal') return top + pCal();
       const nf = ['from', 'to', 'cat', 'contact', 'acc', 'block', 'adv', 'status', 'ven', 'alloc'].filter((k) => flt[k]).length;
       return top + `<label class="srch"><span class="mut">${ic('search', 20)}</span><input id="q" type="search" placeholder="Buscar" aria-label="Buscar movimientos" value="${esc(flt.q || '')}" data-i="q"></label>
         <div class="chips"><span class="chip ${flt.month ? 'on' : ''}">${flt.month ? mes(flt.month) : 'Todos los meses'}${ic('down', 14, 2)}<select class="over" data-i="fmes" aria-label="Mes de presupuesto"><option value="">Todos los meses</option><option value="sin" ${flt.month === 'sin' ? 'selected' : ''}>Sin mes</option>${mesesOpt(flt.month)}</select></span>
@@ -186,7 +186,7 @@
         <div>${act.map((a) => { const s = B.saldos(st, a); return `<button class="li" data-a="ir" data-v="cuenta:${a.id}"><span class="dot" style="background:${a.color}"></span><span class="t">${esc(a.name)}</span><span class="v">${s.real === null ? '<span class="link">Poner saldo</span>' : E(s.disponible) + (s.real !== s.disponible ? `<small>real ${E(s.real)}</small>` : '')}</span></button>`; }).join('')}</div></section>`; }],
     presupuestos: ['Presupuestos', (ym) => { const l = visibles(ym); return `<section class="card"><div class="row"><h2>Presupuestos</h2>${l.length ? '<button class="link" data-a="tabMes" data-v="pres">Ver todos</button>' : ''}</div>${l.length ? l.map((b) => `<button data-a="ir" data-v="bud:${b.id}" style="width:100%">${barraPres(b, ym)}</button>`).join('') : '<div class="mut">Pon cuánto quieres gastar y verás lo que te queda.</div><button class="btn b2" data-a="tabMes" data-v="pres">Crear presupuestos</button>'}</section>`; }],
     ahorros: ['Ahorros', () => { const l = st.savings.filter((x) => !x.archived); return l.length ? `<section class="card"><div class="row"><h2>Ahorros</h2><button class="link" data-a="tab" data-v="aho">Ver todos</button></div>${l.map((x) => { const a = B.ahorro(st, x); return `<button class="bp" data-a="ir" data-v="sav:${x.id}"><div class="row">${cabA(x)}<span>${E(a.disponible)}</span></div>${x.meta ? barraA(x, a) + `<div class="mut sm">${E(a.ahorrado)} de ${E(x.meta)}</div>` : ''}</button>`; }).join('')}</section>` : ''; }],
-    proximos: ['Próximos pagos y cobros', (ym, h) => { const l = st.movs.filter((m) => m.status === 'previsto' && m.op > h).sort((a, b) => (a.op < b.op ? -1 : a.op > b.op ? 1 : 0)).slice(0, 4); return l.length ? `<section class="card"><h2>Próximos</h2><div>${l.map((m) => movFila(m).replace(/<small>.*?<\/small>/, '<small>' + (m.ef ? fecha(m.op) : 'Sin fecha') + '</small>')).join('')}</div></section>` : ''; }],
+    proximos: ['Próximos pagos y cobros', (ym, h) => { const l = st.movs.filter((m) => m.status === 'previsto' && m.op > h).sort((a, b) => (a.op < b.op ? -1 : a.op > b.op ? 1 : 0)).slice(0, 4); return l.length ? `<section class="card"><div class="row"><h2>Próximos</h2><button class="link" data-a="verCal">Calendario</button></div><div>${l.map((m) => movFila(m).replace(/<small>.*?<\/small>/, '<small>' + (m.ef ? fecha(m.op) : 'Sin fecha') + '</small>')).join('')}</div></section>` : ''; }],
     ultimos: ['Últimos movimientos', (ym, h) => { const l = B.filtrar(st, {}).filter((m) => m.op <= h).slice(0, 5); return `<section class="card"><div class="row"><h2>Últimos movimientos</h2>${l.length ? '<button class="link" data-a="tab" data-v="movs">Ver todos</button>' : ''}</div>${l.length ? '<div>' + l.map((m) => movFila(m)).join('') + '</div>' : '<div class="mut">Aquí verás lo que vayas apuntando. Pulsa + para añadir el primero.</div>'}</section>`; }],
     bloques: ['Corriente frente a extra', (ym) => { const t = B.agrega(st)[ym] || B.VACIO(); return `<section class="card"><h2>Corriente y extra</h2>${bloques(t)}</section>`; }],
     categorias: ['Gasto por categoría', (ym) => { const t = B.agrega(st)[ym] || B.VACIO(); return t.g ? `<section class="card"><h2>Gasto por categoría</h2>${circular(t, ym)}</section>` : ''; }],
@@ -213,6 +213,24 @@
     return `<div style="display:flex;justify-content:center"><svg role="img" aria-label="Reparto del gasto por categorías" width="150" height="150" viewBox="0 0 140 140" fill="none">${arcos}</svg></div><div>${x.map((y) => (y.k ? `<button class="li" data-a="verCat" data-v="${per}|${esc(y.k)}">${f(y)}</button>` : `<div class="li">${f(y)}</div>`)).join('')}${r.length ? `<details><summary class="link">Ver las otras ${r.length}</summary>${r.map(([k, v]) => `<button class="li" data-a="verCat" data-v="${per}|${esc(k)}">${f({ c: PAL[5], n: cat(k) ? cat(k).name : 'Sin categoría', v })}</button>`).join('')}</details>` : ''}</div>`;
   }
   const bloques = (t) => (t.g ? `<div class="par"><i style="flex:${t.corriente};background:var(--acc)"></i><i style="flex:${t.extra};background:var(--sav)"></i></div>` : '') + [['Corriente', t.corriente, 'acc'], ['Extra', t.extra, 'sav']].map(([n, v, c]) => `<div class="row"><span class="row" style="gap:8px"><span class="dot" style="border-radius:3px;background:var(--${c})"></span>${n}</span><span>${E(v)}${t.g ? ` <span class="mut sm">${Math.round((v / t.g) * 100)} %</span>` : ''}</span></div>`).join('');
+
+  // ---- Calendario ----
+  let cm = B.hoy().slice(0, 7), cd = B.hoy(), ca = '';
+  const cuando = (m) => m.ef || m.op, pendi = (m) => m.status === 'previsto' || m.status === 'retenido';
+  function pCal() {
+    const h = B.hoy(), ac = st.accounts.filter((a) => !a.archived && (!ca || a.id === ca)), con0 = ac.filter((a) => a.balance !== null), [y, mm] = cm.split('-').map(Number), n = new Date(y, mm, 0).getDate(), hueco = (new Date(y, mm - 1, 1).getDay() + 6) % 7;
+    const mia = (m) => !ca || m.acc === ca || m.accTo === ca, l = st.movs.filter((m) => B.vivo(m) && mia(m) && cuando(m).slice(0, 7) === cm), dia = {}; for (const m of l) (dia[cuando(m)] = dia[cuando(m)] || []).push(m);
+    const ord = (a, b) => (cuando(a) < cuando(b) ? -1 : cuando(a) > cuando(b) ? 1 : 0), pe = l.filter(pendi).sort(ord), saldo = (d) => (con0.length ? B.suma(con0, (a) => B.prevision(st, a, d)) : null), dinero = (v) => `<span class="${v < 0 ? 'gas' : ''}">${E(v)}</span>`;
+    const marca = (d) => { const p = (dia[d] || []).filter(pendi), t = (k) => p.some((m) => m.type === k); return (t('gasto') ? '<i class="g"></i>' : '') + (t('ingreso') ? '<i class="i"></i>' : '') + (t('transferencia') ? '<i class="t"></i>' : ''); };
+    const celdas = 'LMXJVSD'.split('').map((d) => `<span class="mut sm">${d}</span>`).join('') + '<span></span>'.repeat(hueco) + Array.from({ length: n }, (_, i) => { const d = cm + '-' + String(i + 1).padStart(2, '0'), q = (dia[d] || []).filter(pendi).length; return `<button class="${d === cd ? 'on' : ''} ${d === h ? 'hoy' : ''} ${d < h ? 'pas' : ''}" aria-pressed="${d === cd}" aria-label="${fecha(d)}${q ? ', ' + q + (q === 1 ? ' pendiente' : ' pendientes') : ''}" data-a="calDia" data-v="${d}"><span>${i + 1}</span><span class="m">${marca(d)}</span></button>`; }).join('');
+    const sel = cd.slice(0, 7) === cm ? cd : null, ms = sel ? (dia[sel] || []).slice() : [], fin = B.finMes(cm + '-01'), sg = B.suma(pe, B.gasto), si = B.suma(pe, B.ingreso);
+    const fl = (m) => movFila(m, ca || null).replace('<small>', '<small>' + (m.ef || m.status !== 'previsto' ? fecha(cuando(m)).slice(0, 5) : 'Sin fecha') + ' · ');
+    return nav2(mes(cm), 'calMueve') + (st.accounts.length > 1 ? `<div class="chips">${chip('Todas', 'calCta', '', !ca)}${st.accounts.filter((a) => !a.archived).map((a) => chip(`<span class="dot" style="background:${a.color}"></span>${esc(a.name)}`, 'calCta', a.id, ca === a.id)).join('')}</div>` : '')
+      + `<section class="card"><div class="cal">${celdas}</div><div class="row mut sm" style="justify-content:flex-start;gap:16px"><span class="ley"><i class="g"></i>Pago</span><span class="ley"><i class="i"></i>Cobro</span><span class="ley"><i class="t"></i>Transferencia</span></div></section>`
+      + (sel ? `<section class="card"><div class="row"><h2>${diaSem(sel)} ${fecha(sel)}</h2></div>${ms.length ? `<div>${ms.map((m) => movFila(m, ca || null)).join('')}</div>` : '<div class="mut">Nada este día.</div>'}${sel >= h && saldo(sel) !== null ? kv('Saldo previsto ese día', dinero(saldo(sel))) : ''}</section>` : '')
+      + `<section class="card"><h2>${mes(cm)}</h2>${kv('Pagos pendientes', E(-sg), 'gas')}${kv('Cobros pendientes', E(si, true), 'inc')}${fin >= h ? (saldo(fin) !== null ? kv('Saldo previsto a ' + fecha(fin), dinero(saldo(fin))) : '<div class="mut sm">Pon el saldo de tus cuentas para ver el previsto.</div>') : ''}${con0.length && con0.length < ac.length ? '<div class="sav sm">Falta el saldo de alguna cuenta, que no está incluida.</div>' : ''}</section>`
+      + (pe.length ? `<section class="card"><h2>Pendientes del mes</h2><div>${pe.map(fl).join('')}</div></section>` : '');
+  }
 
   // ---- Resumen ----
   let rs = { modo: 'mes', ym: B.hoy().slice(0, 7) };
@@ -544,7 +562,10 @@
       if (d) return err('Tiene adelantos apuntados. Cambia antes esos movimientos.'); if (!n) { cerrar(); return f(); } pregunta(`¿Eliminar «${c.name}»?`, `${n === 1 ? 'Un movimiento se quedará' : n + ' movimientos se quedarán'} sin destinatario u origen.`, [{ t: 'Eliminar', f }, { t: 'No eliminar', c: 'b2', f() {} }]);
     },
     resp(i) { const b = sheet.arg.b[i]; cerrar(); pintar(); b.f(); },
+    // Calendario
+    calMueve(k) { cm = B.addMonths(cm, +k); pintar(); }, calDia(d) { cd = d; pintar(); }, calCta(i) { ca = i; pintar(); },
     // Recurrentes
+    verCal() { cm = B.hoy().slice(0, 7); cd = B.hoy(); A.tab('movs'); S[0].p = 'cal'; pintar(); },
     verRecs() { A.tab('movs'); S[0].p = 'rec'; pintar(); },
     editRec(v) {
       if (!st.accounts.some((a) => !a.archived)) return A.nuevo(); const h = B.hoy(); F = null;
